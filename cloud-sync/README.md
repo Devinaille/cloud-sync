@@ -235,7 +235,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 二进制内嵌一个单页 UI + JSON API，默认监听 `:8099`（`UI_LISTEN` / `ui_listen`；显式空字符串或 `-` 禁用）。浏览器打开 `http://<host>:8099/`。
 
-三个 Tab：**Dashboard**（计数 / OpenList 连通性 / uptime / watch 目录 / 手动 cleanup）、**Files**（筛选 / 搜索 / 分页 / 勾选重试）、**Config**（默认表单化填写 + 「高级（YAML）」原文编辑 + 「重新生成 YAML」）。
+三个 Tab：**Dashboard**（计数 / OpenList 连通性 / uptime / watch 目录 / 手动 cleanup）、**Files**（筛选 / 搜索 / 分页 / 勾选重试 / 点表头排序：默认按**同步时间倒序**，未同步与同步中的文件始终垫底）、**Config**（默认表单化填写 + 「高级（YAML）」原文编辑 + 「重新生成 YAML」）。
 
 支持中英文切换（右上角 `EN / 中文`），默认跟随浏览器语言，选择存于 `localStorage`。
 
@@ -246,7 +246,7 @@ JSON API：
 | Method + Path | 用途 |
 |---|---|
 | `GET /api/status` | 计数、ping、uptime、生效配置（token **不返回**） |
-| `GET /api/files?state=&q=&page=&page_size=` | 文件列表（`state` ∈ all/synced/failed/cleaned/unsynced） |
+| `GET /api/files?state=&q=&page=&page_size=&sort=&order=` | 文件列表（`state` ∈ all/synced/failed/cleaned/unsynced；`sort` ∈ `synced_at`/`key`/`size`、`order` ∈ `asc`/`desc`，默认 `synced_at` 倒序，无同步时间的行排最后，回包含归一化后的 `sort`/`order`） |
 | `GET /api/config` | 返回配置文件原文（**含 token**） |
 | `PUT /api/config` | 校验 → 原子写盘 → 热重载 |
 | `POST /api/retry` | 按 keys 或 state 批量重试 |

@@ -536,6 +536,33 @@ table.files thead th {
   white-space: nowrap;
 }
 
+table.files thead th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+table.files thead th.sortable::after {
+  content: "\2195"; /* up-down arrow: sortable but inactive */
+  margin-left: 0.35rem;
+  opacity: 0.4;
+}
+
+table.files thead th.sortable.sorted {
+  color: var(--accent);
+}
+
+table.files thead th.sortable.sorted::after {
+  opacity: 1;
+}
+
+table.files thead th.sortable.sorted.asc::after {
+  content: "\2191"; /* ascending */
+}
+
+table.files thead th.sortable.sorted.desc::after {
+  content: "\2193"; /* descending */
+}
+
 table.files tbody tr:hover {
   background: var(--surface-2);
 }

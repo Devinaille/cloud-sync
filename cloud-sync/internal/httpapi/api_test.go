@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -227,7 +228,130 @@ func TestAPI_Files_FiltersAndPaginates(t *testing.T) {
 		t.Errorf("paging meta = total:%d page:%d size:%d, want 3/2/1", paged.Total, paged.Page, paged.PageSize)
 	}
 	if len(paged.Items) != 1 || paged.Items[0].Key != "B.mkv" {
+		// All three records share SyncedAt, so the key-ascending tie-break keeps
+		// the order A/B/C and page 2 is still B.mkv.
 		t.Errorf("page 2 items = %+v, want [B.mkv]", paged.Items)
+	}
+}
+
+func itemKeys(items []fileItem) []string {
+	keys := make([]string, 0, len(items))
+	for _, it := range items {
+		keys = append(keys, it.Key)
+	}
+	return keys
+}
+
+func TestAPI_Files_SortedBySyncedAtDesc(t *testing.T) {
+	env := newTestSupervisor(t)
+	_, st, _, ok := env.sup.Snapshot()
+	if !ok {
+		t.Fatal("no active generation")
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	seed := func(key, status string, at time.Time) {
+		rec := &state.StatusRecord{
+			Key:       key,
+			SrcPath:   filepath.Join(env.watch, key),
+			SrcSize:   2048,
+			SyncedAt:  at,
+			CleanupAt: at.Add(72 * time.Hour),
+			Status:    status,
+		}
+		if err := st.Write(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("Mid.mkv", "failed", now.Add(-time.Hour))
+	seed("Old.mkv", "cleaned", now.Add(-2*time.Hour))
+	seed("New.mkv", "synced", now)
+	// Same second as New.mkv: ties fall back to ascending key.
+	seed("TieA.mkv", "synced", now)
+	seed("TieB.mkv", "failed", now)
+
+	// A file on disk with no record has no sync time and must sink to the end.
+	env.sup.Pause()
+	if err := os.MkdirAll(filepath.Join(env.watch, "Fresh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(env.watch, "Fresh", "New.mkv"), make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := env.server(t)
+	var body filesResponse
+	if code := getJSON(t, srv.URL+"/api/files?state=all", &body); code != http.StatusOK {
+		t.Fatalf("code = %d", code)
+	}
+	if body.Sort != sortBySyncedAt || body.Order != orderDesc {
+		t.Errorf("sort echo = %s/%s, want %s/%s", body.Sort, body.Order, sortBySyncedAt, orderDesc)
+	}
+	want := []string{"New.mkv", "TieA.mkv", "TieB.mkv", "Mid.mkv", "Old.mkv", "Fresh/New.mkv"}
+	if got := itemKeys(body.Items); !reflect.DeepEqual(got, want) {
+		t.Errorf("default order = %v, want %v", got, want)
+	}
+
+	var paged filesResponse
+	url := srv.URL + "/api/files?state=all&page_size=1&page=2"
+	if code := getJSON(t, url, &paged); code != http.StatusOK {
+		t.Fatalf("paged code = %d", code)
+	}
+	if len(paged.Items) != 1 || paged.Items[0].Key != "TieA.mkv" {
+		t.Errorf("page 2 items = %+v, want [TieA.mkv]", paged.Items)
+	}
+}
+
+func TestAPI_Files_SortAndOrderParams(t *testing.T) {
+	env := newTestSupervisor(t)
+	_, st, _, ok := env.sup.Snapshot()
+	if !ok {
+		t.Fatal("no active generation")
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	seed := func(key string, size int64, at time.Time) {
+		rec := &state.StatusRecord{
+			Key:       key,
+			SrcPath:   filepath.Join(env.watch, key),
+			SrcSize:   size,
+			SyncedAt:  at,
+			CleanupAt: at.Add(72 * time.Hour),
+			Status:    "synced",
+		}
+		if err := st.Write(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("A.mkv", 100, now.Add(-2*time.Hour))
+	seed("B.mkv", 300, now)
+	seed("C.mkv", 200, now.Add(-time.Hour))
+
+	srv := env.server(t)
+	cases := []struct {
+		query     string
+		wantSort  string
+		wantOrder string
+		wantKeys  []string
+	}{
+		{"sort=key&order=desc", sortByKey, orderDesc, []string{"C.mkv", "B.mkv", "A.mkv"}},
+		{"sort=size&order=asc", sortBySize, orderAsc, []string{"A.mkv", "C.mkv", "B.mkv"}},
+		// Column default: size sorts largest first, key sorts A-Z.
+		{"sort=size", sortBySize, orderDesc, []string{"B.mkv", "C.mkv", "A.mkv"}},
+		{"sort=key", sortByKey, orderAsc, []string{"A.mkv", "B.mkv", "C.mkv"}},
+		// Unknown sort/order fall back to newest sync first.
+		{"sort=bogus&order=bogus", sortBySyncedAt, orderDesc, []string{"B.mkv", "C.mkv", "A.mkv"}},
+	}
+	for _, tc := range cases {
+		var body filesResponse
+		url := srv.URL + "/api/files?state=all&" + tc.query
+		if code := getJSON(t, url, &body); code != http.StatusOK {
+			t.Fatalf("%s code = %d", tc.query, code)
+		}
+		if body.Sort != tc.wantSort || body.Order != tc.wantOrder {
+			t.Errorf("%s echo = %s/%s, want %s/%s", tc.query, body.Sort, body.Order, tc.wantSort, tc.wantOrder)
+		}
+		if got := itemKeys(body.Items); !reflect.DeepEqual(got, tc.wantKeys) {
+			t.Errorf("%s order = %v, want %v", tc.query, got, tc.wantKeys)
+		}
 	}
 }
 

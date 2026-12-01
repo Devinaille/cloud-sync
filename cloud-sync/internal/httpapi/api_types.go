@@ -62,6 +62,10 @@ type filesResponse struct {
 	Total    int        `json:"total"`
 	Page     int        `json:"page"`
 	PageSize int        `json:"page_size"`
+	// Sort/Order echo the sorting actually applied, so the UI can highlight the
+	// active column even when it sent an invalid or missing request.
+	Sort  string `json:"sort"`
+	Order string `json:"order"`
 }
 
 type configPutResponse struct {

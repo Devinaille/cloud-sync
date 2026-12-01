@@ -9,6 +9,12 @@
   var DEFAULT_PAGE_SIZE = 50;
   var LANG_KEY = "cloudsync.lang";
 
+  // Files table sorting. The server defaults to newest sync first; each column
+  // has its own natural direction for the first click (mirrors the backend).
+  var DEFAULT_SORT = "synced_at";
+  var DEFAULT_ORDER = "desc";
+  var SORT_DEFAULTS = { key: "asc", size: "desc", synced_at: "desc" };
+
   // ---- i18n ------------------------------------------------------------
 
   var I18N = {
@@ -104,6 +110,7 @@
       "th.syncedAt": "Synced at",
       "th.cleanupAt": "Cleanup at",
       "th.error": "Error",
+      "files.sortHint": "Click to sort",
       "pager.prev": "Prev",
       "pager.next": "Next",
       "config.title": "Configuration (YAML)",
@@ -266,6 +273,7 @@
       "th.syncedAt": "同步时间",
       "th.cleanupAt": "清理时间",
       "th.error": "错误",
+      "files.sortHint": "点击排序",
       "pager.prev": "上一页",
       "pager.next": "下一页",
       "config.title": "配置（YAML）",
@@ -381,6 +389,9 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-aria]"), function (node) {
       node.setAttribute("aria-label", t(node.getAttribute("data-i18n-aria")));
     });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-title]"), function (node) {
+      node.setAttribute("title", t(node.getAttribute("data-i18n-title")));
+    });
     var conn = byId("conn");
     if (conn) {
       conn.setAttribute("title", t("conn.aria"));
@@ -394,6 +405,8 @@
     pageSize: DEFAULT_PAGE_SIZE,
     total: 0,
     items: [],
+    sort: DEFAULT_SORT,
+    order: DEFAULT_ORDER,
   };
 
   var selected = new Set();
@@ -894,6 +907,37 @@
 
   // ---- files -----------------------------------------------------------
 
+  function applySortIndicators() {
+    Array.prototype.forEach.call(
+      document.querySelectorAll("#panel-files thead th[data-sort]"),
+      function (th) {
+        var active = th.getAttribute("data-sort") === filesState.sort;
+        th.classList.toggle("sorted", active);
+        th.classList.toggle("asc", active && filesState.order === "asc");
+        th.classList.toggle("desc", active && filesState.order === "desc");
+        th.setAttribute("aria-sort", active ? (filesState.order === "asc" ? "ascending" : "descending") : "none");
+      }
+    );
+  }
+
+  // sortByColumn re-queries with the clicked column: same column flips the
+  // direction, a new column starts at its natural direction.
+  function sortByColumn(column) {
+    if (!Object.prototype.hasOwnProperty.call(SORT_DEFAULTS, column)) {
+      return;
+    }
+    if (filesState.sort === column) {
+      filesState.order = filesState.order === "asc" ? "desc" : "asc";
+    } else {
+      filesState.sort = column;
+      filesState.order = SORT_DEFAULTS[column];
+    }
+    filesState.page = 1;
+    selected.clear();
+    applySortIndicators();
+    loadFiles();
+  }
+
   function stateLabel(state) {
     var key = "state." + (state || "unknown");
     var known = ["synced", "failed", "cleaned", "unsynced", "syncing", "all"];
@@ -1030,6 +1074,7 @@
 
     syncSelectAll();
     updateRetrySelected();
+    applySortIndicators();
   }
 
   function syncSelectAll() {
@@ -1060,6 +1105,8 @@
     params.set("state", filesState.state);
     params.set("page", String(filesState.page));
     params.set("page_size", String(filesState.pageSize));
+    params.set("sort", filesState.sort);
+    params.set("order", filesState.order);
     if (filesState.q) {
       params.set("q", filesState.q);
     }
@@ -1070,6 +1117,10 @@
       filesState.total = data.total != null ? data.total : 0;
       filesState.page = data.page != null ? data.page : filesState.page;
       filesState.pageSize = data.page_size != null ? data.page_size : filesState.pageSize;
+      if (data.sort && data.order) {
+        filesState.sort = data.sort;
+        filesState.order = data.order;
+      }
       pruneSelection();
       renderFiles();
     } catch (e) {
@@ -1587,6 +1638,22 @@
         loadFiles();
       });
     });
+
+    Array.prototype.forEach.call(
+      document.querySelectorAll("#panel-files thead th[data-sort]"),
+      function (th) {
+        th.addEventListener("click", function () {
+          sortByColumn(th.getAttribute("data-sort"));
+        });
+        th.addEventListener("keydown", function (ev) {
+          if (ev.key !== "Enter" && ev.key !== " " && ev.key !== "Spacebar") {
+            return;
+          }
+          ev.preventDefault();
+          sortByColumn(th.getAttribute("data-sort"));
+        });
+      }
+    );
 
     var search = byId("search");
     if (search) {
