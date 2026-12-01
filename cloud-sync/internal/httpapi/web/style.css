@@ -371,6 +371,9 @@ main {
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 650;
+  /* Badges are pill-shaped labels: never let a squeezed column split them into
+     several lines (CJK text breaks after any character). */
+  white-space: nowrap;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   background: rgba(107, 116, 128, 0.15);
@@ -604,6 +607,14 @@ table.files tbody tr:last-child td {
 .col-action {
   width: 1px;
   white-space: nowrap;
+}
+
+/* The state pill needs room for the longest label ("Unsynced" / "同步中"),
+   otherwise auto table layout squeezes it and the text splits across lines.
+   The wrap-friendly cells (path, error) absorb the width pressure instead. */
+.col-state,
+.cell-state {
+  min-width: 5.5rem;
 }
 
 td.empty {

@@ -985,7 +985,7 @@
 
     tr.appendChild(el("td", "cell-size", formatBytes(item.size)));
 
-    var stateCell = el("td");
+    var stateCell = el("td", "cell-state");
     stateCell.appendChild(stateBadge(item));
     tr.appendChild(stateCell);
 
